@@ -1,0 +1,49 @@
+{
+  "info": {
+    "_postman_id": "00239a32-2adf-453b-b0cd-4f7b27d4f21a",
+    "name": "acquisition-service",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "60692281",
+    "_collection_link": "https://go.postman.co/collection/60692281-00239a32-2adf-453b-b0cd-4f7b27d4f21a?source=collection_link"
+  },
+  "item": [
+    {
+      "name": "health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:3001/health",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "3001",
+          "path": [
+            "health"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "crear muestra",
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "http://localhost:3001/samples",
+          "protocol": "http",
+          "host": [
+            "localhost"
+          ],
+          "port": "3001",
+          "path": [
+            "samples"
+          ]
+        }
+      },
+      "response": []
+    }
+  ]
+}
