@@ -24,6 +24,13 @@ function getTimeRange(now = new Date()) {
   return { start, end, predictionDate };
 }
 
+// Crea un error con un código para que el controlador elija el estado HTTP
+function kunnaError(message, code) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
+}
+
 // TODO 1: Llamar a la API de agregación de KUNNA
 async function fetchKunna(timeStart, timeEnd) {
   const headers = {
@@ -48,14 +55,29 @@ async function fetchKunna(timeStart, timeEnd) {
     export_format: "json"
   };
 
-  const response = await fetch(process.env.KUNNA_URL, {
-    method: "POST",
-    headers: headers,
-    body: JSON.stringify(body)
-  });
+  // Tiempo máximo de espera a KUNNA (por defecto, 10 segundos)
+  const timeoutMs = Number(process.env.KUNNA_TIMEOUT_MS) || 10000;
 
+  let response;
+  try {
+    response = await fetch(process.env.KUNNA_URL, {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (err) {
+    // KUNNA no ha respondido a tiempo -> 504
+    if (err.name === "TimeoutError") {
+      throw kunnaError("KUNNA no responde a tiempo", "KUNNA_TIMEOUT");
+    }
+    // No se ha podido conectar con KUNNA (red, certificado...) -> 502
+    throw kunnaError(`No se puede conectar con KUNNA: ${err.message}`, "KUNNA_BAD_GATEWAY");
+  }
+
+  // KUNNA ha respondido con un código de error -> 502
   if (!response.ok) {
-    throw new Error(`KUNNA_BAD_STATUS:${response.status}`);
+    throw kunnaError(`KUNNA_BAD_STATUS:${response.status}`, "KUNNA_BAD_GATEWAY");
   }
 
   return response.json();
@@ -66,7 +88,7 @@ function processMeasurements(data) {
   // Extraer los registros de la respuesta
   const records = data && data.data && data.data.records;
   if (!Array.isArray(records)) {
-    throw new Error("KUNNA_INVALID_RESULT");
+    throw kunnaError("KUNNA_INVALID_RESULT", "KUNNA_BAD_GATEWAY");
   }
 
   // Transformar los registros: solo fecha y consumo
@@ -83,7 +105,7 @@ function processMeasurements(data) {
 
   // Validar que tenemos los tres días necesarios
   if (measurements.length < 3) {
-    throw new Error(`KUNNA_NOT_ENOUGH_DATA:${measurements.length}`);
+    throw kunnaError(`KUNNA_NOT_ENOUGH_DATA:${measurements.length}`, "KUNNA_BAD_GATEWAY");
   }
 
   // Devolver las tres medidas más recientes

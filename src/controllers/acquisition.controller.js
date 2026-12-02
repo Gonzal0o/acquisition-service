@@ -42,6 +42,20 @@ async function createSample(req, res) {
 
         console.error(error);
 
+        // 504: la API externa (KUNNA) no responde a tiempo
+        if (error.code === 'KUNNA_TIMEOUT') {
+            return res.status(504).json({
+                message: error.message
+            });
+        }
+
+        // 502: error en la API externa (respuesta inválida o sin conexión)
+        if (error.code === 'KUNNA_BAD_GATEWAY') {
+            return res.status(502).json({
+                message: error.message
+            });
+        }
+
         res.status(500).json({
             message: 'Internal server error'
         });
