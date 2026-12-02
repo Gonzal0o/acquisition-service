@@ -1,22 +1,144 @@
-async function getFeatures() {
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-    // TODO 1: Obtener los datos desde KUNNA.
+// Calcula el rango de fechas que hay que pedir a KUNNA.
+// Si son las 23:00 o más tarde, predecimos mañana; si no, predecimos hoy.
+// Pedimos los tres días anteriores a la fecha objetivo.
+function getTimeRange(now = new Date()) {
+  // Fecha objetivo a las 00:00 (UTC)
+  let predictionDate = new Date(Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate()
+  ));
 
-    // TODO 2: Procesar los datos recibidos.
+  if (now.getHours() >= 23) {
+    predictionDate = new Date(predictionDate.getTime() + DAY_MS);
+  }
 
-    // TODO 3: Construir el vector de siete features.
+  // Final (exclusivo): la propia fecha objetivo. Incluye hasta el día anterior.
+  const end = new Date(predictionDate.getTime());
 
-    // TODO 4: Devolver el vector.
+  // Inicio: tres días antes del final
+  const start = new Date(end.getTime() - 3 * DAY_MS);
 
-    const error = new Error(
-        'KUNNA service is not implemented'
-    );
+  return { start, end, predictionDate };
+}
 
-    error.code = 'NOT_IMPLEMENTED';
+// TODO 1: Llamar a la API de agregación de KUNNA
+async function fetchKunna(timeStart, timeEnd) {
+  const headers = {
+    "Content-Type": "application/json",
+    "x-token-open-api": process.env.TOKEN
+  };
 
-    throw error;
+  const body = {
+    time_range: {
+      start: timeStart.toISOString(),
+      end: timeEnd.toISOString()
+    },
+    aggregation: {
+      operations: "sum",
+      interval_minutes: 1440,
+      group_by: "device_id"
+    },
+    filters: [
+      { field: "device_id", values: [process.env.KUNNA_ALIAS] },
+      { field: "magnitude", values: ["electricityfacility"] }
+    ],
+    export_format: "json"
+  };
+
+  const response = await fetch(process.env.KUNNA_URL, {
+    method: "POST",
+    headers: headers,
+    body: JSON.stringify(body)
+  });
+
+  if (!response.ok) {
+    throw new Error(`KUNNA_BAD_STATUS:${response.status}`);
+  }
+
+  return response.json();
+}
+
+// TODO 2: Procesar los datos recibidos
+function processMeasurements(data) {
+  // Extraer los registros de la respuesta
+  const records = data && data.data && data.data.records;
+  if (!Array.isArray(records)) {
+    throw new Error("KUNNA_INVALID_RESULT");
+  }
+
+  // Transformar los registros: solo fecha y consumo
+  const measurements = [];
+  for (const record of records) {
+    measurements.push({
+      timestamp: new Date(record.timestamp),
+      consumption: Number(record.value)
+    });
+  }
+
+  // Ordenar cronológicamente, del más reciente al más antiguo
+  measurements.sort((a, b) => b.timestamp - a.timestamp);
+
+  // Validar que tenemos los tres días necesarios
+  if (measurements.length < 3) {
+    throw new Error(`KUNNA_NOT_ENOUGH_DATA:${measurements.length}`);
+  }
+
+  // Devolver las tres medidas más recientes
+  return measurements.slice(0, 3);
+}
+
+// TODO 3: Construir el vector de siete features
+function buildFeatures(measurements, predictionDate) {
+  const consumo_t = measurements[0].consumption;
+  const consumo_t_1 = measurements[1].consumption;
+  const consumo_t_2 = measurements[2].consumption;
+
+  // Datos de la fecha objetivo, con la numeración de Python/Pandas
+  const hora = predictionDate.getUTCHours();               // 0-23
+  const dia_semana = (predictionDate.getUTCDay() + 6) % 7; // JS: domingo=0 -> Pandas: lunes=0
+  const mes = predictionDate.getUTCMonth() + 1;            // JS: 0-11 -> 1-12
+  const dia_mes = predictionDate.getUTCDate();             // 1-31
+
+  return [consumo_t, consumo_t_1, consumo_t_2, hora, dia_semana, mes, dia_mes];
+}
+
+// Adquiere y prepara una muestra completa
+async function acquireSample() {
+  const timeRange = getTimeRange();
+  console.log("Rango pedido a KUNNA:", timeRange);
+
+  // TODO 1: Obtener los datos desde KUNNA
+  const data = await fetchKunna(timeRange.start, timeRange.end);
+
+  // TODO 2: Procesar los datos recibidos
+  const measurements = processMeasurements(data);
+  console.log("Medidas procesadas:", measurements);
+
+  // TODO 3: Construir el vector de siete features
+  const features = buildFeatures(measurements, timeRange.predictionDate);
+  console.log("Features:", features);
+
+  // TODO 4: Devolver la muestra completa
+  return {
+    source: "KUNNA",
+    deviceId: process.env.KUNNA_ALIAS,
+    magnitude: "electricityfacility",
+    metric: "kWh",
+    timeStart: timeRange.start,
+    timeEnd: timeRange.end,
+    predictionDate: timeRange.predictionDate,
+    measurements: measurements,
+    features: features,
+    featureCount: features.length
+  };
 }
 
 module.exports = {
-    getFeatures
+  getTimeRange,
+  processMeasurements,
+  buildFeatures,
+  acquireSample
 };
